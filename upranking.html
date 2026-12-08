@@ -735,26 +735,6 @@
             </div>
 
             <div class="form-group">
-                <label class="field-label">어떤 순위를 보여줄까요?</label>
-                <div class="choice-grid two">
-                    <label class="choice"><input type="radio" name="mode" value="mine" checked onchange="toggleModeInputs()"><span class="choice-body"><b>내 순위만</b><small>내 댓글 카드 하나만 표시해요</small></span></label>
-                    <label class="choice"><input type="radio" name="mode" value="around" onchange="toggleModeInputs()"><span class="choice-body"><b>내 순위 주변까지</b><small>내 위·아래 순위도 함께 표시해요</small></span></label>
-                </div>
-                <div id="aroundRangeBox" class="reveal" style="margin-top:10px;">
-                    <div class="range-row">
-                        <div class="form-group">
-                            <label for="aroundUp">내 위로 몇 명?</label>
-                            <input type="number" id="aroundUp" value="3" min="0">
-                        </div>
-                        <div class="form-group">
-                            <label for="aroundDown">내 아래로 몇 명?</label>
-                            <input type="number" id="aroundDown" value="3" min="0">
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="form-group">
                 <label class="field-label">추가 정보</label>
 
                 <div class="switch-block">
@@ -932,12 +912,6 @@
         document.getElementById('qrCustomLinkBox').style.display = qrLinkMode === 'custom' ? 'block' : 'none';
     }
 
-    function toggleModeInputs() {
-        const mode = document.querySelector('input[name="mode"]:checked').value;
-        document.getElementById('aroundRangeBox').style.display = mode === 'around' ? 'block' : 'none';
-        updatePreview();
-    }
-
     function selectCustomPointColor() {
         document.getElementById('customColorRadio').checked = true;
     }
@@ -992,7 +966,7 @@
         const pinNicknamesRaw = document.getElementById('usePinNicknames').checked
             ? document.getElementById('pinNicknames').value
             : '';
-        const mode = document.querySelector('input[name="mode"]:checked').value;
+        const mode = 'mine'; // 내 순위만 표시 (주변 순위 기능 제거)
         const qrMode = document.querySelector('input[name="qrMode"]:checked').value;
         const qrPosition = document.querySelector('input[name="qrPosition"]:checked').value;
         const qrText = document.getElementById('qrText').value;
@@ -1001,8 +975,6 @@
         const qrCustomLink = document.getElementById('qrCustomLink').value;
         const qrFontSize = document.getElementById('qrFontSize').value;
         const qrFontColor = document.getElementById('qrFontColor').value;
-        const aroundUp = document.getElementById('aroundUp').value;
-        const aroundDown = document.getElementById('aroundDown').value;
 
         const baseUrl = window.location.origin + '/obs_widget_v6.html';
 
@@ -1023,10 +995,6 @@
         const pinNicknames = pinNicknamesRaw.split(',').map(s => s.trim()).filter(Boolean);
         if (pinNicknames.length > 0) {
             finalUrl += `&pinNicks=${encodeURIComponent(pinNicknames.join(','))}`;
-        }
-
-        if (mode === 'around') {
-            finalUrl += `&aroundUp=${encodeURIComponent(aroundUp || '3')}&aroundDown=${encodeURIComponent(aroundDown || '3')}`;
         }
 
         if (showDeadline && deadline) {
@@ -1144,7 +1112,7 @@
 
     toggleQrInputs();
     toggleQrLinkInput();
-    toggleModeInputs();
+    updatePreview();
     syncReveals();
     checkLinkStatus();
 </script>

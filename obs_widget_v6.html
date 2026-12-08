@@ -1331,10 +1331,6 @@ async function fetchRealComments() {
 
     const cutoff = parseInt(urlParams.get('cutoff'), 10) || 0;
     const showCutoffGap = urlParams.get('cutoffGap') === 'on';
-    const mode = urlParams.get('mode') || 'mine';
-    const pinEnabled = urlParams.get('pin') !== 'off';
-    const aroundUp = parseInt(urlParams.get('aroundUp'), 10);
-    const aroundDown = parseInt(urlParams.get('aroundDown'), 10);
     const pinNicknames = (urlParams.get('pinNicks') || '')
         .split(',')
         .map(s => s.trim())
@@ -1343,7 +1339,12 @@ async function fetchRealComments() {
     try {
         const cleanUrl = targetUrl.split('#')[0];
         const highlightParam = targetCommentId ? `&highlight=${encodeURIComponent(targetCommentId)}` : '';
-        const apiUrl = `/api/comment?url=${encodeURIComponent(cleanUrl)}${highlightParam}&_=${Math.floor(Date.now() / 5000)}`;
+        // 내 댓글 순위까지만 불러오도록 서버에 힌트를 전달한다.
+        // - cutoff: 커트라인 순위 댓글까지 필요할 때만 전달
+        // - full: 닉네임 고정(pinNicks)은 순위를 알 수 없어 전체 페이지가 필요
+        const cutoffParam = (showCutoffGap && cutoff > 0) ? `&cutoff=${cutoff}` : '';
+        const fullParam = pinNicknames.length > 0 ? '&full=1' : '';
+        const apiUrl = `/api/comment?url=${encodeURIComponent(cleanUrl)}${highlightParam}${cutoffParam}${fullParam}`;
 
         const response = await fetch(apiUrl, { cache: 'no-store' });
         if (!response.ok) {
@@ -1358,7 +1359,7 @@ async function fetchRealComments() {
         const data = await response.json();
         console.log("SOOP 원본 데이터:", data);
 
-        renderComments(data, targetCommentId, showCutoffGap ? cutoff : 0, mode, aroundUp, aroundDown, pinEnabled, pinNicknames, showCutoffGap);
+        renderComments(data, targetCommentId, showCutoffGap ? cutoff : 0, pinNicknames, showCutoffGap);
 
         const updateEl = document.getElementById("update-time-display");
         if (updateEl) {
@@ -1402,7 +1403,7 @@ function updateQrProfileImage(comment) {
 }
 
 // 3. 댓글 목록 업데이트 (지우고 다시 그리는 대신, 기존 엘리먼트 재사용 + 순서만 이동)
-function renderComments(data, targetCommentId, cutoff, mode, aroundUp, aroundDown, pinEnabled, pinNicknames, showCutoffGap) {
+function renderComments(data, targetCommentId, cutoff, pinNicknames, showCutoffGap) {
     const listContainer = document.getElementById("comment-list");
     if (!listContainer) return;
 
@@ -1463,16 +1464,6 @@ function renderComments(data, targetCommentId, cutoff, mode, aroundUp, aroundDow
         nickPinnedList.sort((a, b) => a.rank - b.rank);
     }
 
-    let visibleComments = rankedComments.map((c, i) => ({ comment: c, rank: i + 1 }));
-    if (mode === 'mine') {
-        visibleComments = [];
-    } else if (mode === 'around' && pinnedComment) {
-        const upCount = Number.isFinite(aroundUp) && aroundUp >= 0 ? aroundUp : 3;
-        const downCount = Number.isFinite(aroundDown) && aroundDown >= 0 ? aroundDown : 3;
-        const centerRank = pinnedRank;
-        visibleComments = visibleComments.filter(v => v.rank >= centerRank - upCount && v.rank <= centerRank + downCount);
-    }
-
     // 이번 새로고침에서 보여야 할 행(row) 순서 계산
     const rows = [];
 
@@ -1488,8 +1479,7 @@ function renderComments(data, targetCommentId, cutoff, mode, aroundUp, aroundDow
 
     const canShowCutoffGap = showCutoffGap && cutoffDiff !== null && pinnedComment;
 
-    // 주변 보기에서는 실제 커트라인 경계에, 나머지 모드에서는 QR과 순위 목록 사이에 표시한다.
-    renderQrCutoffGap(canShowCutoffGap && mode !== 'around' ? cutoffDiff : null, comparisonRank);
+    renderQrCutoffGap(canShowCutoffGap ? cutoffDiff : null, comparisonRank);
 
     // 위·아래 순위와의 표차이 (rankGap=on 일 때만)
     const showRankGap = new URLSearchParams(location.search).get('rankGap') === 'on';
@@ -1500,8 +1490,8 @@ function renderComments(data, targetCommentId, cutoff, mode, aroundUp, aroundDow
     }
     renderRankGap(gapTargets, rankedComments);
 
-    // 상단 고정 카드 (켜기 상태이거나, "내 순위만 보기" 모드일 때만 표시)
-    const showPinnedCard = pinnedComment && (pinEnabled || mode === 'mine');
+    // 상단 고정 카드 (내 순위만 표시)
+    const showPinnedCard = !!pinnedComment;
     if (showPinnedCard) {
         const upCount = pinnedComment.likeCnt ?? pinnedComment.up_cnt ?? pinnedComment.good_cnt ?? 0;
         const prevStats = commentStats.get('pinned');
@@ -1520,41 +1510,6 @@ function renderComments(data, targetCommentId, cutoff, mode, aroundUp, aroundDow
         const upDelta = prevStats ? upCount - prevStats.upCount : 0;
         rows.push({ key: statKey, type: 'comment', comment, rankText: rank, extraClass: 'pinned-comment', isPinned: true, danger: cutoff > 0 && rank > cutoff, rankDelta, upDelta });
         commentStats.set(statKey, { rank, upCount });
-    });
-
-    // 아래 랭킹 목록: 내 댓글도 실제 순위 자리에 함께 표시됨 (위 고정 카드와는 별개의 DOM으로 관리)
-    visibleComments.forEach(({ comment, rank }) => {
-        const isMine = comment === pinnedComment;
-        const nickPinMatch = nickPinnedList.find(n => n.comment === comment);
-        const isNickPinned = !!nickPinMatch;
-        const isBelowCutoff = cutoff > 0 && rank > cutoff;
-        const key = 'list:' + getCommentKey(comment, rank);
-        const upCount = comment.likeCnt ?? comment.up_cnt ?? comment.good_cnt ?? 0;
-        const prevStats = commentStats.get(key);
-        const rankDelta = prevStats ? prevStats.rank - rank : 0;
-        const upDelta = prevStats ? upCount - prevStats.upCount : 0;
-        const classNames = [
-            'ranking-list-comment',
-            isBelowCutoff ? 'grayed-out' : '',
-            (isMine || isNickPinned) ? 'pinned-comment' : ''
-        ].filter(Boolean).join(' ');
-        rows.push({
-            key,
-            type: 'comment',
-            comment,
-            rankText: rank,
-            extraClass: classNames,
-            isPinned: isMine || isNickPinned,
-            danger: (isMine || isNickPinned) && isBelowCutoff,
-            rankDelta,
-            upDelta
-        });
-        commentStats.set(key, { rank, upCount });
-
-        // 예: 커트라인 45위라면 45위 카드 바로 뒤, 즉 45위와 46위 사이에 표시한다.
-        if (mode === 'around' && canShowCutoffGap && rank === cutoff) {
-            rows.push({ key: 'cutoff-gap', type: 'cutoff', diff: cutoffDiff, comparisonRank });
-        }
     });
 
     // 순위 변동 애니메이션(FLIP)을 위해 재배치 전 기존 엘리먼트 위치 기록
@@ -1796,7 +1751,7 @@ function escapeHtml(str) {
     return div.innerHTML;
 }
 
-setInterval(fetchRealComments, 5000);
+setInterval(fetchRealComments, 10000);
 fetchRealComments();
 </script>
 </body>
